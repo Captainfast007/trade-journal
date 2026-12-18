@@ -158,7 +158,7 @@ export default function ReviewsPage() {
         </div>
       </Card>
       <Reflection
-        key={`${periodType}:${start}:${accountId ?? "all"}`}
+        key={`${periodType}:${start}:${accountId ?? "all"}:${saved?.updatedAt ?? ""}`}
         initial={saved ?? null}
         onSave={(wentWell, wentWrong, rulesNext) => {
           const now = new Date().toISOString()

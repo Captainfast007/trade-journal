@@ -12,6 +12,7 @@ import {
   Moon,
   NotebookPen,
   Plus,
+  RefreshCw,
   RotateCcw,
   Sun,
   Wallet,
@@ -80,6 +81,24 @@ function AccountSwitcher() {
         ))}
       </select>
     </label>
+  )
+}
+
+function RefreshButton() {
+  const { refresh, refreshing, ready } = useJournal()
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon"
+      aria-label="Refresh data"
+      title="Refresh data"
+      aria-busy={refreshing}
+      disabled={!ready || refreshing}
+      onClick={() => void refresh()}
+    >
+      <RefreshCw className={cn(refreshing && "animate-spin")} />
+    </Button>
   )
 }
 
@@ -176,6 +195,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </Button>
           <AccountSwitcher />
           <div className="ml-auto flex items-center gap-2">
+            <RefreshButton />
             <ThemeToggle />
             <Button
               className="bg-emerald-600 text-white hover:bg-emerald-500"

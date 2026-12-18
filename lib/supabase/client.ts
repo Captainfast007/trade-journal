@@ -7,5 +7,10 @@ export function createClient() {
   if (!url || !key) {
     throw new Error("Supabase environment variables are not configured.")
   }
-  return createBrowserClient(url, key)
+  return createBrowserClient(url, key, {
+    global: {
+      // Always hit Supabase directly so a manual refresh never re-renders a cached response.
+      fetch: (input, init) => fetch(input, { ...init, cache: "no-store" }),
+    },
+  })
 }

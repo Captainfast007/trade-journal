@@ -168,8 +168,8 @@ function DailyEditor({ date, existing }: { date: string; existing: DailyJournal 
   const [plan, setPlan] = useState(existing?.preMarketPlan ?? "")
   const [review, setReview] = useState(existing?.postMarketReview ?? "")
   const [rating, setRating] = useState<number | null>(existing?.disciplineRating ?? null)
-  const [seen, setSeen] = useState(existing?.id ?? date)
-  const token = existing?.id ?? date
+  const [seen, setSeen] = useState(existing ? `${existing.id}:${existing.updatedAt}` : date)
+  const token = existing ? `${existing.id}:${existing.updatedAt}` : date
   if (token !== seen) {
     setSeen(token)
     setPlan(existing?.preMarketPlan ?? "")
