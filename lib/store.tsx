@@ -64,6 +64,14 @@ type Store = {
   resetDemo: () => void
   signOut: () => Promise<void>
   reload: () => void
+  /** True while a manual refresh is re-fetching the latest data. */
+  refreshing: boolean
+  /**
+   * Re-fetches the latest trades, accounts, playbooks, journals and reviews without
+   * unmounting the current view. Resolves true on success, false on failure.
+   * Concurrent calls share the in-flight refresh.
+   */
+  refresh: () => Promise<boolean>
   openTradeDrawer: (options?: { tradeId?: string | null; accountId?: string | null }) => void
   closeTradeDrawer: () => void
   chartPreview: (trade: Trade) => string | null
@@ -130,9 +138,12 @@ export function JournalProvider({ children }: { children: React.ReactNode }) {
   const [today, setToday] = useState<string | null>(null)
   const [selectedAccountId, setSelectedAccountIdState] = useState<string | "all">("all")
   const [drawer, setDrawer] = useState<DrawerState>({ open: false, tradeId: null, accountId: null })
+  const [refreshing, setRefreshing] = useState(false)
   const modeRef = useRef(mode)
   const selectedRef = useRef(selectedAccountId)
   const reloadRef = useRef<() => void>(() => {})
+  const refreshRef = useRef<() => Promise<boolean>>(async () => false)
+  const refreshInflightRef = useRef<Promise<boolean> | null>(null)
   modeRef.current = mode
   selectedRef.current = selectedAccountId
 
@@ -154,6 +165,20 @@ export function JournalProvider({ children }: { children: React.ReactNode }) {
         setSelectedAccountIdState(local.selectedAccountId)
         setMode("demo")
         setReady(true)
+        refreshRef.current = async () => {
+          // Demo data lives in this browser's localStorage; re-read it so edits
+          // made in another tab show up.
+          const local = readLocal()
+          setSnapshot(local.snapshot)
+          if (
+            local.selectedAccountId === "all" ||
+            local.snapshot.accounts.some((account) => account.id === local.selectedAccountId)
+          ) {
+            setSelectedAccountIdState(local.selectedAccountId)
+          }
+          setToday(formatIsoDate(new Date()))
+          return true
+        }
         return
       }
 
@@ -234,6 +259,31 @@ export function JournalProvider({ children }: { children: React.ReactNode }) {
         void loadSupabase(null, true)
       }
 
+      refreshRef.current = async () => {
+        // Initial boot (or a retry) is already fetching; let it finish.
+        if (inflightUnspecified || inflightUserId !== null) return true
+        // Bump the generation so any older in-flight load can't overwrite this result.
+        const request = ++generation
+        try {
+          const loaded = await loadWorkspace(supabase)
+          if (cancelled || request !== generation) return true
+          if (loadedUserId && loaded.userId !== loadedUserId) {
+            // Signed in as a different user now: fall back to the full load path.
+            void loadSupabase(loaded.userId, true)
+            return true
+          }
+          applyLoaded(loaded)
+          // Drop cached chart previews so replaced chart images are re-resolved.
+          sessionCharts.clear()
+          return true
+        } catch (cause) {
+          if (cancelled || request !== generation) return true
+          // Keep the current view: only surface the error banner if nothing is shown yet.
+          if (loadedUserId === null) applyError(cause)
+          throw cause
+        }
+      }
+
       const {
         data: { subscription },
       } = supabase.auth.onAuthStateChange((event, session) => {
@@ -261,6 +311,7 @@ export function JournalProvider({ children }: { children: React.ReactNode }) {
       generation += 1
       unsubscribe()
       reloadRef.current = () => {}
+      refreshRef.current = async () => false
     }
   }, [])
 
@@ -388,6 +439,32 @@ export function JournalProvider({ children }: { children: React.ReactNode }) {
         router.refresh()
       },
       reload: () => reloadRef.current(),
+      refreshing,
+      refresh: () => {
+        if (refreshInflightRef.current) return refreshInflightRef.current
+        setRefreshing(true)
+        const run = (async () => {
+          // Keep the spinner visible briefly so a fast refresh still reads as one.
+          const minimum = new Promise((resolve) => setTimeout(resolve, 400))
+          let ok = false
+          try {
+            ok = await refreshRef.current()
+          } catch (cause) {
+            ok = false
+            toast.error("Couldn't refresh", {
+              description: cause instanceof Error ? cause.message : "Please check your connection and try again.",
+            })
+          }
+          await minimum
+          return ok
+        })()
+        refreshInflightRef.current = run
+        void run.finally(() => {
+          refreshInflightRef.current = null
+          setRefreshing(false)
+        })
+        return run
+      },
       openTradeDrawer: (options) => {
         setDrawer({
           open: true,
@@ -406,7 +483,7 @@ export function JournalProvider({ children }: { children: React.ReactNode }) {
     }
     // snapshot identity is the dependency that matters for writes
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, mode, email, error, today, snapshot, selectedAccountId, drawer, router])
+  }, [ready, mode, email, error, today, snapshot, selectedAccountId, drawer, refreshing, router])
 
   return <JournalContext.Provider value={value}>{children}</JournalContext.Provider>
 }
